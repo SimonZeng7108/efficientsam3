@@ -15,6 +15,7 @@ from typing import List, Optional
 import psutil
 import torch
 
+from sam3.device import get_device, get_device_memory_stats
 from sam3.logger import get_logger
 
 logger = get_logger(__name__)
@@ -47,6 +48,7 @@ class Sam3VideoPredictor:
         self.video_loader_type = video_loader_type
         from sam3.model_builder import build_sam3_video_model, build_efficientsam3_video_model
 
+        target_device = get_device()
         if use_efficientsam3:
             # Note: build_efficientsam3_video_model signature matches main-branch EfficientSAM3.
             # `geo_encoder_use_img_cross_attn` is kept for API compatibility but unused here.
@@ -57,13 +59,14 @@ class Sam3VideoPredictor:
                     has_presence_token=has_presence_token,
                     strict_state_dict_loading=strict_state_dict_loading,
                     apply_temporal_disambiguation=apply_temporal_disambiguation,
+                    device=target_device,
                     backbone_type=backbone_type,
                     model_name=model_name,
                     text_encoder_type=text_encoder_type,
                     text_encoder_context_length=text_encoder_context_length,
                     enable_inst_interactivity=enable_inst_interactivity,
                 )
-                .cuda()
+                .to(target_device)
                 .eval()
             )
         else:
@@ -75,10 +78,11 @@ class Sam3VideoPredictor:
                     geo_encoder_use_img_cross_attn=geo_encoder_use_img_cross_attn,
                     strict_state_dict_loading=strict_state_dict_loading,
                     apply_temporal_disambiguation=apply_temporal_disambiguation,
+                    device=target_device,
                     text_encoder_type=text_encoder_type,
                     text_encoder_context_length=text_encoder_context_length,
                 )
-                .cuda()
+                .to(target_device)
                 .eval()
             )
 
@@ -289,28 +293,33 @@ class Sam3VideoPredictor:
         return session
 
     def _get_session_stats(self):
-        """Get a statistics string for live sessions and their GPU usage."""
+        """Get a statistics string for live sessions and their device memory usage."""
         # print both the session ids and their video frame numbers
         live_session_strs = [
             f"'{session_id}' ({session['state']['num_frames']} frames)"
             for session_id, session in self._ALL_INFERENCE_STATES.items()
         ]
+        device = get_device()
+        mem = get_device_memory_stats(device)
+        mib = 1024**2
         session_stats_str = (
-            f"live sessions: [{', '.join(live_session_strs)}], GPU memory: "
-            f"{torch.cuda.memory_allocated() // 1024**2} MiB used and "
-            f"{torch.cuda.memory_reserved() // 1024**2} MiB reserved"
-            f" (max over time: {torch.cuda.max_memory_allocated() // 1024**2} MiB used "
-            f"and {torch.cuda.max_memory_reserved() // 1024**2} MiB reserved)"
+            f"live sessions: [{', '.join(live_session_strs)}], {device.type.upper()} memory: "
+            f"{mem['allocated_bytes'] // mib} MiB used and "
+            f"{mem['reserved_bytes'] // mib} MiB reserved"
+            f" (peak: {mem['peak_allocated_bytes'] // mib} MiB)"
         )
         return session_stats_str
 
     def _get_torch_and_gpu_properties(self):
-        """Get a string for PyTorch and GPU properties (for logging and debugging)."""
-        torch_and_gpu_str = (
-            f"torch: {torch.__version__} with CUDA arch {torch.cuda.get_arch_list()}, "
-            f"GPU device: {torch.cuda.get_device_properties(torch.cuda.current_device())}"
-        )
-        return torch_and_gpu_str
+        """Get a string for PyTorch and device properties (for logging and debugging)."""
+        if torch.cuda.is_available():
+            return (
+                f"torch: {torch.__version__} with CUDA arch {torch.cuda.get_arch_list()}, "
+                f"GPU device: {torch.cuda.get_device_properties(torch.cuda.current_device())}"
+            )
+        if torch.backends.mps.is_available():
+            return f"torch: {torch.__version__} on Apple Silicon MPS"
+        return f"torch: {torch.__version__} on CPU"
 
     def shutdown(self):
         """Shutdown the predictor and clear all sessions."""

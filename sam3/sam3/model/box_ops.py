@@ -142,7 +142,10 @@ def generalized_box_iou(boxes1, boxes2):
     return iou - (area - union) / area
 
 
-@torch.jit.script
+_jit_script = getattr(torch.jit, "script", lambda fn: fn)
+
+
+@_jit_script
 def fast_diag_generalized_box_iou(boxes1, boxes2):
     assert len(boxes1) == len(boxes2)
     box1_xy = boxes1[:, 2:]
@@ -169,7 +172,7 @@ def fast_diag_generalized_box_iou(boxes1, boxes2):
     return iou - (tot_area - union) / tot_area
 
 
-@torch.jit.script
+@_jit_script
 def fast_diag_box_iou(boxes1, boxes2):
     assert len(boxes1) == len(boxes2)
     box1_xy = boxes1[:, 2:]

@@ -28,7 +28,8 @@ class SAM2Transforms(nn.Module):
         self.mean = [0.5, 0.5, 0.5]
         self.std = [0.5, 0.5, 0.5]
         self.to_tensor = ToTensor()
-        self.transforms = torch.jit.script(
+        _jit_script = getattr(torch.jit, "script", lambda mod: mod)
+        self.transforms = _jit_script(
             nn.Sequential(
                 Resize((self.resolution, self.resolution)),
                 Normalize(self.mean, self.std),

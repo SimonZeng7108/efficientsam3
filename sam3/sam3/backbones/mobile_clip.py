@@ -716,10 +716,20 @@ class MobileCLIPTextTransformer(nn.Module):
         if new_length == current_length:
             return
 
-        # Simple slicing for truncation
+        # Simple slicing for truncation or zero-padding for expansion
         if new_length < current_length:
             print(f"Resizing positional embeddings from {current_length} to {new_length}")
             new_pos_embed = pos_embed[:, :, :new_length, :].clone()
+            self.positional_embedding.pos_embed.pos_embed = nn.Parameter(new_pos_embed)
+            self.positional_embedding.pos_embed.num_embeddings = new_length
+        elif new_length > current_length:
+            print(f"Resizing positional embeddings from {current_length} to {new_length}")
+            new_pos_embed = torch.zeros(
+                (pos_embed.shape[0], pos_embed.shape[1], new_length, pos_embed.shape[3]),
+                dtype=pos_embed.dtype,
+                device=pos_embed.device,
+            )
+            new_pos_embed[:, :, :current_length, :] = pos_embed
             self.positional_embedding.pos_embed.pos_embed = nn.Parameter(new_pos_embed)
             self.positional_embedding.pos_embed.num_embeddings = new_length
 
