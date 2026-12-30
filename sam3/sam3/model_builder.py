@@ -7,6 +7,7 @@ import torch
 import torch.nn as nn
 from huggingface_hub import hf_hub_download
 from iopath.common.file_io import g_pathmgr
+from sam3.device import get_device
 from sam3.model.decoder import (
     TransformerDecoder,
     TransformerDecoderLayer,
@@ -581,6 +582,40 @@ def _create_sam3_transformer(has_presence_token: bool = True) -> TransformerWrap
     return TransformerWrapper(encoder=encoder, decoder=decoder, d_model=256)
 
 
+def _align_student_text_pos_embed(model, state_dict):
+    """Align student text encoder positional embedding length to match a checkpoint.
+
+    Prevents ``RuntimeError: size mismatch`` when loading LiteText checkpoints saved
+    with shorter context lengths (e.g., 16 or 32) into a model initialized at ctx=77,
+    or vice versa (see Issue #50).
+    """
+    lang_backbone = None
+    pos_key = None
+    if hasattr(model, "backbone") and hasattr(model.backbone, "language_backbone"):
+        lang_backbone = model.backbone.language_backbone
+        pos_key = "backbone.language_backbone.encoder.positional_embedding.pos_embed.pos_embed"
+    elif (
+        hasattr(model, "detector")
+        and hasattr(model.detector, "backbone")
+        and hasattr(model.detector.backbone, "language_backbone")
+    ):
+        lang_backbone = model.detector.backbone.language_backbone
+        pos_key = "detector.backbone.language_backbone.encoder.positional_embedding.pos_embed.pos_embed"
+
+    if lang_backbone is None or not hasattr(lang_backbone, "set_context_length"):
+        return
+
+    ckpt_pos = state_dict.get(pos_key)
+    if ckpt_pos is None and pos_key.startswith("detector."):
+        ckpt_pos = state_dict.get(pos_key[len("detector.") :])
+    if ckpt_pos is None or not isinstance(ckpt_pos, torch.Tensor) or ckpt_pos.ndim < 3:
+        return
+
+    ckpt_len = int(ckpt_pos.shape[2])
+    if getattr(lang_backbone, "context_length", None) != ckpt_len:
+        lang_backbone.set_context_length(ckpt_len)
+
+
 def _load_checkpoint(model, checkpoint_path):
     """Load model checkpoint from file."""
     with g_pathmgr.open(checkpoint_path, "rb") as f:
@@ -606,6 +641,9 @@ def _load_checkpoint(model, checkpoint_path):
             new_k = new_k.replace("student_trunk.", "")
 
         cleaned_ckpt[new_k] = v
+
+    # Align LiteText positional embedding length with checkpoint before loading
+    _align_student_text_pos_embed(model, cleaned_ckpt)
         
     sam3_image_ckpt = {
         k: v for k, v in cleaned_ckpt.items() if k in model.state_dict()
@@ -632,9 +670,9 @@ def _load_checkpoint(model, checkpoint_path):
 
 
 def _setup_device_and_mode(model, device, eval_mode):
-    """Setup model device and evaluation mode."""
-    if device == "cuda":
-        model = model.cuda()
+    """Setup model device (CUDA, MPS, or CPU) and evaluation mode."""
+    target_device = get_device() if device is None else device
+    model = model.to(target_device)
     if eval_mode:
         model.eval()
     return model
@@ -642,7 +680,7 @@ def _setup_device_and_mode(model, device, eval_mode):
 
 def build_sam3_image_model(
     bpe_path=None,
-    device="cuda" if torch.cuda.is_available() else "cpu",
+    device=None,
     eval_mode=True,
     checkpoint_path=None,
     load_from_HF=True,
@@ -740,8 +778,8 @@ def build_sam3_image_model(
     if checkpoint_path is not None:
         _load_checkpoint(model, checkpoint_path)
 
-    # Truncate text encoder context length after checkpoint loading
-    if text_encoder_type and text_encoder_context_length < 77:
+    # Resize text encoder context length to requested length after checkpoint loading
+    if text_encoder_type and model.backbone.language_backbone.context_length != text_encoder_context_length:
         model.backbone.language_backbone.set_context_length(text_encoder_context_length)
 
     # Setup device and mode
@@ -943,7 +981,7 @@ def _create_student_vision_backbone(
 
 def build_efficientsam3_image_model(
     bpe_path=None,
-    device="cuda" if torch.cuda.is_available() else "cpu",
+    device=None,
     eval_mode=True,
     checkpoint_path=None,
     load_from_HF=False,
@@ -1040,13 +1078,12 @@ def build_efficientsam3_image_model(
         # For EfficientSAM3, you may need to specify a different HuggingFace repo
         # checkpoint_path = download_ckpt_from_hf()  # Update this for EfficientSAM3
         pass
-    # Truncate text encoder context length BEFORE checkpoint loading
-    # This resizes positional embeddings so checkpoint can be loaded
-    if text_encoder_type and text_encoder_context_length < 77:
-        model.backbone.language_backbone.set_context_length(text_encoder_context_length)
-    # Load checkpoint if provided
+    # Load checkpoint if provided (auto-aligns LiteText positional embedding length)
     if checkpoint_path is not None:
         _load_checkpoint(model, checkpoint_path)
+    # Apply requested text encoder context length
+    if text_encoder_type and model.backbone.language_backbone.context_length != text_encoder_context_length:
+        model.backbone.language_backbone.set_context_length(text_encoder_context_length)
     # Setup device and mode
     model = _setup_device_and_mode(model, device, eval_mode)
 
@@ -1061,7 +1098,7 @@ def build_sam3_video_model(
     geo_encoder_use_img_cross_attn: bool = True,
     strict_state_dict_loading: bool = True,
     apply_temporal_disambiguation: bool = True,
-    device="cuda" if torch.cuda.is_available() else "cpu",
+    device=None,
     compile=False,
     text_encoder_type: Optional[str] = None,
     text_encoder_context_length: int = 77,
@@ -1200,14 +1237,15 @@ def build_sam3_video_model(
                 new_k = k.replace("student_trunk.", "")
                 cleaned[new_k] = v
 
+            _align_student_text_pos_embed(model, cleaned)
             missing_keys, unexpected_keys = model.load_state_dict(cleaned, strict=False)
             if missing_keys:
                 print(f"Missing keys: {missing_keys}")
             if unexpected_keys:
                 print(f"Unexpected keys: {unexpected_keys}")
 
-        # 3. Truncate context length
-        if text_encoder_context_length < 77:
+        # 3. Apply requested context length
+        if model.detector.backbone.language_backbone.context_length != text_encoder_context_length:
             model.detector.backbone.language_backbone.set_context_length(text_encoder_context_length)
     else:
         # Standard SAM3 video model loading
@@ -1230,7 +1268,8 @@ def build_sam3_video_model(
             if unexpected_keys:
                 print(f"Unexpected keys: {unexpected_keys}")
 
-    model.to(device=device)
+    target_device = get_device() if device is None else device
+    model.to(device=target_device)
     return model
 
 
@@ -1269,7 +1308,7 @@ def build_efficientsam3_video_model(
     has_presence_token: bool = True,
     strict_state_dict_loading: bool = False,
     apply_temporal_disambiguation: bool = True,
-    device: str = "cuda" if torch.cuda.is_available() else "cpu",
+    device: Optional[str] = None,
     compile: bool = False,
     backbone_type: str = "repvit",
     model_name: str = "m1.1",
@@ -1381,6 +1420,7 @@ def build_efficientsam3_video_model(
         ) and any(k.startswith("backbone.") for k in cleaned_ckpt.keys()):
             cleaned_ckpt = {f"detector.{k}": v for k, v in cleaned_ckpt.items()}
 
+        _align_student_text_pos_embed(model, cleaned_ckpt)
         missing_keys, unexpected_keys = model.load_state_dict(
             cleaned_ckpt, strict=strict_state_dict_loading
         )
@@ -1389,11 +1429,15 @@ def build_efficientsam3_video_model(
         if unexpected_keys:
             print(f"Unexpected keys: {unexpected_keys[:10]}")
 
-    # Truncate text encoder context length after checkpoint loading
-    if text_encoder_type and text_encoder_context_length < 77:
+    # Apply requested text encoder context length after checkpoint loading
+    if (
+        text_encoder_type
+        and model.detector.backbone.language_backbone.context_length != text_encoder_context_length
+    ):
         model.detector.backbone.language_backbone.set_context_length(text_encoder_context_length)
 
-    model.to(device=device)
+    target_device = get_device() if device is None else device
+    model.to(device=target_device)
     return model
 
 
