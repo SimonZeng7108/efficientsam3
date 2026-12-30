@@ -150,6 +150,12 @@ masks = state["masks"]
 
 ---
 
+### Local Gradio demo
+
+Use the released TV-M checkpoint with a [local Gradio concept-segmentation demo](demos/efficientsam3_gradio/README.md), including optional binary-mask agreement metrics and CPU smoke evaluation.
+
+---
+
 ## Training and Evaluation
 
 **Training:**
