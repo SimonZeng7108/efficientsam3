@@ -259,6 +259,12 @@ We gratefully acknowledge the [University of Bristol Isambard-AI supercomputer c
 
 ---
 
+## Contributors
+
+- [Junhao Chen](https://yisuanwang.github.io/) ([@yisuanwang](https://github.com/yisuanwang)), SIGS, Tsinghua University — cross-platform CUDA/MPS/CPU support, SAM3-LiteText positional-embedding alignment, PyTorch 2.16 compatibility, and the evaluation, efficiency-profiling, and unit-test suite ([PR #59](https://github.com/SimonZeng7108/efficientsam3/pull/59)).
+
+---
+
 ## Users
 
 Organizations and projects using EfficientSAM3:
