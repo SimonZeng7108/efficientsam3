@@ -1,0 +1,35 @@
+{
+  "checkpoint_sha256": "3a52c42f975a9562cb656a57aebb60314d7871c3956e4955c91364a8fe3875dc",
+  "torch_threads": 4,
+  "device": "cpu",
+  "endpoint": "/segment",
+  "cases": [
+    {
+      "model": "EfficientSAM3 TV-M",
+      "device": "cpu",
+      "prompt": "person",
+      "threshold": 0.5,
+      "image_width": 481,
+      "image_height": 640,
+      "instances": 1,
+      "inference_seconds": 60.5389,
+      "union_foreground_pixels": 83389,
+      "union_iou": 0.9017274256870443,
+      "union_dice": 0.9483245742867423
+    },
+    {
+      "model": "EfficientSAM3 TV-M",
+      "device": "cpu",
+      "prompt": "person",
+      "threshold": 1.0,
+      "image_width": 481,
+      "image_height": 640,
+      "instances": 0,
+      "inference_seconds": 67.7161,
+      "union_foreground_pixels": 0,
+      "union_iou": 0.0,
+      "union_dice": 0.0
+    }
+  ],
+  "passed": true
+}
