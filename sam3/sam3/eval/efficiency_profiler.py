@@ -103,8 +103,15 @@ def profile_callable(
     timed_runs: int = 20,
     model: nn.Module | None = None,
     extra: dict[str, Any] | None = None,
+    *,
+    batch_size: int = 1,
 ) -> ProfileResult:
-    """Profile a zero-argument callable with proper device synchronization and memory tracking."""
+    """Profile a zero-argument callable with device synchronization and memory tracking.
+
+    Latencies measure one full call (a batch). FPS counts images processed per second.
+    """
+    if batch_size < 1:
+        raise ValueError(f"batch_size must be >= 1, got {batch_size}")
     if warmup_runs < 0:
         raise ValueError(f"warmup_runs must be >= 0, got {warmup_runs}")
     if timed_runs < 1:
@@ -138,7 +145,7 @@ def profile_callable(
 
     arr = np.asarray(latencies_ms, dtype=np.float64)
     mean_ms = float(np.mean(arr))
-    fps = 1000.0 / mean_ms if mean_ms > 0 else 0.0
+    fps = 1000.0 * batch_size / mean_ms if mean_ms > 0 else 0.0
 
     total_params = 0
     trainable_params = 0
@@ -175,7 +182,7 @@ def profile_callable(
 def format_benchmark_markdown(results: Sequence[ProfileResult]) -> str:
     """Format a sequence of ProfileResult entries as a publication-ready Markdown table."""
     lines = [
-        "| Variant | Device | Dtype | Params (M) | Mean (ms) | Median (ms) | P95 (ms) | FPS | Peak Mem (MiB) |",
+        "| Variant | Device | Dtype | Params (M) | Mean (ms/batch) | Median (ms/batch) | P95 (ms/batch) | FPS (images/s) | Peak Mem (MiB) |",
         "|---|---|---|---:|---:|---:|---:|---:|---:|",
     ]
     for r in results:
