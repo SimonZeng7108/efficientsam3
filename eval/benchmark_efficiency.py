@@ -49,6 +49,8 @@ def run_benchmark(
     timed_runs: int = 10,
 ) -> list[ProfileResult]:
     """Run synchronized forward-pass latency and memory benchmarks across variants."""
+    if batch_size < 1:
+        raise ValueError(f"batch_size must be >= 1, got {batch_size}")
     target_device = get_device() if device_str is None else torch.device(device_str)
     dtype_map = {
         "float32": torch.float32,
@@ -75,6 +77,7 @@ def run_benchmark(
             warmup_runs=warmup_runs,
             timed_runs=timed_runs,
             model=model,
+            batch_size=batch_size,
             extra={"imgsz": imgsz, "batch_size": batch_size},
         )
         results.append(res)
