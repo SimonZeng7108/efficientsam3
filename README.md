@@ -22,6 +22,7 @@
 
 ## Updates
 
+- **[2026/12/31]** **Local Gradio Demo Added!** CPU-first concept segmentation with the released TV-M checkpoint, including reproducible validation. Thanks [@AnasBedr](https://github.com/AnasBedr)! [[Demo docs](demos/efficientsam3_gradio/README.md)]
 - **[2026/06/11]** **Stage 3 Fine-tuned Models Released!** EfficientSAM3 full models (EV-M, RV-M, TV-M) fine-tuned on 5% SA1B data & SACap labels. README cleaned up. Checkpoints on [HuggingFace](https://huggingface.co/Simon7108528/EfficientSAM3/tree/main/efficientsam3_ft).
 - **[2026/04/19]** **SAM3-LiteText** live on HuggingFace, accepted by [ICMR2026](https://icmr2026.org/)! [[Docs](https://huggingface.co/docs/transformers/main/en/model_doc/sam3_lite_text)] [[Demo](https://huggingface.co/spaces/nielsr/sam-3-lite-text-vs-sam-3)] Thanks @NielsRogge, @yonigozlan!
 
@@ -201,6 +202,7 @@ For dataset setup and download scripts (`data/download_*.sh`) covering COCO, DAV
 - [ ] **Release Stage 2 Memory Bank Aligned Model Weights**: Models with Perceiver-based memory compression trained on SA-V dataset
 - [x] **Release Stage 3 Fine-Tuned Model Weights**: End-to-end fine-tuned models on SAM3 dataset with full PCS capabilities
 - [x] **ONNX/TensorRT Export**: Export models to ONNX for cross-platform deployment (TensorRT engine build supported) — contributed via [PR #49](https://github.com/SimonZeng7108/efficientsam3/pull/49) by [@tuan2k33](https://github.com/tuan2k33). CoreML export still pending.
+- [x] **Local Gradio Demo**: CPU-first local concept-segmentation demo using the released TV-M checkpoint — contributed via [PR #60](https://github.com/SimonZeng7108/efficientsam3/pull/60) by [@AnasBedr](https://github.com/AnasBedr).
 - [ ] **Web Demo**: Interactive web demonstration for real-time concept segmentation and tracking
 
 ---
@@ -212,7 +214,7 @@ The idea for this repository originated from my work on SAM2 at Amazon, particul
 We welcome contributions to EfficientSAM3! Please feel free to submit pull requests to improve the codebase, add new features, or fix bugs. Particularly, we are looking for:
 
 - Efficient MedSAM3 integration (see [MedSAM2 by Bo Wang Lab](https://github.com/bowang-lab/MedSAM2))
-- A Gradio demo (e.g. [EfficientTAM on Hugging Face Spaces](https://huggingface.co/spaces/yunyangx/EfficientTAM))
+- A hosted Gradio demo on Hugging Face Spaces (e.g. [EfficientTAM on Hugging Face Spaces](https://huggingface.co/spaces/yunyangx/EfficientTAM)); see the existing [local Gradio demo](demos/efficientsam3_gradio/README.md) for a starting point
 - A web demo deployed with Vercel (e.g. [Segment Anything Web UI](https://segment-anything-webui.vercel.app/))
 - Annotation tools, such as [X-AnyLabeling](https://github.com/CVHub520/X-AnyLabeling) and [AnyLabeling](https://github.com/vietanhdev/anylabeling)
 - An iOS or Android app (e.g. [Cutcha Photo on the App Store](https://apps.apple.com/us/app/cutcha-photo/id6478521132))
@@ -268,6 +270,7 @@ We gratefully acknowledge the [University of Bristol Isambard-AI supercomputer c
 ## Contributors
 
 - [Junhao Chen](https://yisuanwang.github.io/) ([@yisuanwang](https://github.com/yisuanwang)), SIGS, Tsinghua University — cross-platform CUDA/MPS/CPU support, SAM3-LiteText positional-embedding alignment, PyTorch 2.16 compatibility, and the evaluation, efficiency-profiling, and unit-test suite ([PR #59](https://github.com/SimonZeng7108/efficientsam3/pull/59)).
+- [Anas Bedraoui (@AnasBedr)](https://github.com/AnasBedr), Human Genetics Department, College of Sciences, University of Texas Rio Grande Valley — CPU-first local Gradio concept-segmentation demo and reproducible TV-M validation ([PR #60](https://github.com/SimonZeng7108/efficientsam3/pull/60)).
 
 ---
 
