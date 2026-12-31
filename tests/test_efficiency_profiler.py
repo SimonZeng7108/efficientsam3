@@ -5,13 +5,18 @@ from __future__ import annotations
 import json
 import os
 import sys
+from types import SimpleNamespace
 
 import pytest
 import torch
 from torch import nn
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "sam3"))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "sam3"))
+sys.path.insert(0, os.path.join(ROOT, "eval"))
 
+import benchmark_efficiency
+from sam3.eval import efficiency_profiler
 from sam3.eval.efficiency_profiler import (
     count_parameter_breakdown,
     format_benchmark_markdown,
@@ -81,6 +86,33 @@ def test_profile_callable_cpu_and_reporting(tmp_path):
     assert len(data["results"]) == 1
     assert data["results"][0]["name"] == "toy-cpu"
     assert "torch_version" in data["environment"]
+
+
+def test_batched_benchmark_reports_images_per_second(monkeypatch, tmp_path):
+    monkeypatch.setattr(benchmark_efficiency, "_build_backbone_variant", lambda *_: nn.Identity())
+    # Two batches of four images, taking 125 and 375 ms. No wall-clock assumptions.
+    ticks = iter([0.0, 0.125, 1.0, 1.375])
+    monkeypatch.setattr(efficiency_profiler, "time", SimpleNamespace(perf_counter=lambda: next(ticks)))
+    (result,) = benchmark_efficiency.run_benchmark(
+        ["test:identity"], device_str="cpu", imgsz=8, batch_size=4, warmup_runs=0, timed_runs=2
+    )
+
+    assert result.mean_ms == 250.0
+    assert result.fps == 16.0
+    assert "| 16.00 |" in format_benchmark_markdown([result])
+    output = tmp_path / "batched.json"
+    save_benchmark_json([result], str(output))
+    saved = json.loads(output.read_text())["results"][0]
+    assert saved["extra"]["batch_size"] == 4
+    assert saved["fps"] == 16.0
+
+
+@pytest.mark.parametrize("batch_size", [0, -1])
+def test_benchmark_rejects_invalid_batch_size(batch_size):
+    with pytest.raises(ValueError, match="batch_size"):
+        benchmark_efficiency.run_benchmark(["test:identity"], device_str="cpu", batch_size=batch_size)
+    with pytest.raises(ValueError, match="batch_size"):
+        profile_callable(lambda: None, device="cpu", batch_size=batch_size)
 
 
 @pytest.mark.skipif(not torch.backends.mps.is_available(), reason="Apple Silicon MPS not available")
