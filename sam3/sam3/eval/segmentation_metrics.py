@@ -2,7 +2,7 @@
 
 Implements standard DAVIS / SA-V evaluation metrics:
 - Region Jaccard similarity (J / IoU)
-- Contour / boundary accuracy (F / Boundary F1) via SciPy morphological boundary & distance transform
+- Contour / boundary accuracy (F / Boundary F1) via DAVIS boundary maps and Euclidean distance
 - Combined J&F score
 - Dice / F1, Pixel Precision & Recall
 - Video masklet temporal IoU stability, area flicker ratio, and object persistence rate
@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
-from scipy.ndimage import binary_erosion, distance_transform_edt
+from scipy.ndimage import distance_transform_edt
 
 
 def _to_bool_mask(mask: Any) -> np.ndarray:
@@ -77,14 +77,14 @@ def compute_pixel_precision_recall(pred_mask: Any, gt_mask: Any) -> tuple[float,
 
 
 def _mask_to_boundary(mask: np.ndarray) -> np.ndarray:
-    """Extract 1-pixel inner morphological boundary of a 2D binary mask."""
-    if not np.any(mask):
-        return np.zeros_like(mask, dtype=bool)
-    # Pad by 1 pixel of False so masks touching image borders retain boundary pixels
-    padded = np.pad(mask, pad_width=1, mode="constant", constant_values=False)
-    eroded = binary_erosion(padded)
-    boundary = np.logical_and(padded, np.logical_not(eroded))
-    return boundary[1:-1, 1:-1]
+    """Mark in-frame label transitions, following DAVIS 2017's _seg2bmap."""
+    # Anchor each comparison at the upper-left pixel. Outside the image
+    # there is no neighbor, so a constant mask has no boundary.
+    boundary = np.zeros_like(mask, dtype=bool)
+    boundary[:, :-1] = mask[:, :-1] != mask[:, 1:]
+    boundary[:-1, :] |= mask[:-1, :] != mask[1:, :]
+    boundary[:-1, :-1] |= mask[:-1, :-1] != mask[1:, 1:]
+    return boundary
 
 
 def compute_boundary_f1(pred_mask: Any, gt_mask: Any, bound_th: float = 0.008) -> float:
@@ -120,8 +120,8 @@ def compute_boundary_f1(pred_mask: Any, gt_mask: Any, bound_th: float = 0.008) -
     pred_b = _mask_to_boundary(pred)
     gt_b = _mask_to_boundary(gt)
 
-    n_pred = int(pred_b.sum())
-    n_gt = int(gt_b.sum())
+    n_pred = np.count_nonzero(pred_b)
+    n_gt = np.count_nonzero(gt_b)
     if n_pred == 0 and n_gt == 0:
         return 1.0
     if n_pred == 0 or n_gt == 0:
@@ -132,10 +132,15 @@ def compute_boundary_f1(pred_mask: Any, gt_mask: Any, bound_th: float = 0.008) -
         gt_match = np.logical_and(pred_b, gt_b)
         pred_match = gt_match
     else:
-        dist_to_gt = distance_transform_edt(~gt_b)
-        dist_to_pred = distance_transform_edt(~pred_b)
-        pred_match = np.logical_and(pred_b, dist_to_gt <= tol_px)
-        gt_match = np.logical_and(gt_b, dist_to_pred <= tol_px)
+        # Only distances between boundary sites matter. Cropping both maps
+        # together preserves every such distance and the full-frame tolerance.
+        sites = pred_b | gt_b
+        rows = np.flatnonzero(sites.any(axis=1))
+        cols = np.flatnonzero(sites.any(axis=0))
+        region = np.s_[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1]
+        pred_b, gt_b = pred_b[region], gt_b[region]
+        pred_match = pred_b & (distance_transform_edt(~gt_b) <= tol_px)
+        gt_match = gt_b & (distance_transform_edt(~pred_b) <= tol_px)
 
     precision = float(pred_match.sum() / n_pred)
     recall = float(gt_match.sum() / n_gt)

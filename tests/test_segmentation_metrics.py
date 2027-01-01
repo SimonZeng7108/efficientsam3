@@ -49,6 +49,37 @@ def test_exact_and_disjoint_mask_metrics():
     assert compute_boundary_f1(disjoint, gt) == pytest.approx(0.0)
 
 
+def test_davis_boundary_matches_diagonally_offset_pixels():
+    # Each isolated interior pixel induces four boundary sites. The two maps
+    # share one site exactly, and three sites are within one pixel of a match.
+    gt = _square_mask(5, 5, 1, 2, 1, 2)
+    pred = _square_mask(5, 5, 2, 3, 2, 3)
+    assert compute_boundary_f1(pred, gt, bound_th=0) == pytest.approx(1 / 4)
+    assert compute_boundary_f1(pred, gt) == pytest.approx(3 / 4)
+    summary = evaluate_image_masks([pred], [gt])
+    assert summary["J_mean"] == 0.0
+    assert summary["J_and_F"] == pytest.approx(3 / 8)
+
+
+def test_davis_boundary_only_counts_transitions_inside_the_image():
+    # Complementary regions have the same contour, including at the frame edge.
+    left = _square_mask(4, 6, 0, 4, 0, 2)
+    assert compute_boundary_f1(left, ~left, bound_th=0) == 1.0
+    assert compute_boundary_f1(left.T, ~left.T, bound_th=0) == 1.0
+    # Neither constant mask has a contour, even though their IoU is zero.
+    full = np.ones_like(left)
+    assert compute_boundary_f1(full, ~full) == 1.0
+    assert compute_mask_iou(full, ~full) == 0.0
+
+
+def test_boundary_tolerance_uses_full_image_diagonal():
+    # The contours are two pixels apart in a frame with a 250-pixel diagonal.
+    gt = _square_mask(150, 200, 70, 71, 90, 91)
+    pred = _square_mask(150, 200, 70, 71, 92, 93)
+    assert compute_boundary_f1(pred, gt) == 1.0
+    assert compute_boundary_f1(pred, gt, bound_th=1) == 0.5
+
+
 def test_partial_overlap_and_torch_tensor_inputs():
     gt = _square_mask(40, 40, 10, 30, 10, 30)  # 20x20 = 400 px
     pred = _square_mask(40, 40, 10, 30, 20, 40)  # 20x20 = 400 px, overlap 20x10 = 200 px
