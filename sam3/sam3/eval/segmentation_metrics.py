@@ -120,8 +120,8 @@ def compute_boundary_f1(pred_mask: Any, gt_mask: Any, bound_th: float = 0.008) -
     pred_b = _mask_to_boundary(pred)
     gt_b = _mask_to_boundary(gt)
 
-    n_pred = int(pred_b.sum())
-    n_gt = int(gt_b.sum())
+    n_pred = np.count_nonzero(pred_b)
+    n_gt = np.count_nonzero(gt_b)
     if n_pred == 0 and n_gt == 0:
         return 1.0
     if n_pred == 0 or n_gt == 0:
@@ -132,10 +132,15 @@ def compute_boundary_f1(pred_mask: Any, gt_mask: Any, bound_th: float = 0.008) -
         gt_match = np.logical_and(pred_b, gt_b)
         pred_match = gt_match
     else:
-        dist_to_gt = distance_transform_edt(~gt_b)
-        dist_to_pred = distance_transform_edt(~pred_b)
-        pred_match = np.logical_and(pred_b, dist_to_gt <= tol_px)
-        gt_match = np.logical_and(gt_b, dist_to_pred <= tol_px)
+        # Only distances between boundary sites matter. Cropping both maps
+        # together preserves every such distance and the full-frame tolerance.
+        sites = pred_b | gt_b
+        rows = np.flatnonzero(sites.any(axis=1))
+        cols = np.flatnonzero(sites.any(axis=0))
+        region = np.s_[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1]
+        pred_b, gt_b = pred_b[region], gt_b[region]
+        pred_match = pred_b & (distance_transform_edt(~gt_b) <= tol_px)
+        gt_match = gt_b & (distance_transform_edt(~pred_b) <= tol_px)
 
     precision = float(pred_match.sum() / n_pred)
     recall = float(gt_match.sum() / n_gt)
