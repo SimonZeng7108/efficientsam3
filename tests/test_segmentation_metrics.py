@@ -72,6 +72,14 @@ def test_davis_boundary_only_counts_transitions_inside_the_image():
     assert compute_mask_iou(full, ~full) == 0.0
 
 
+def test_boundary_tolerance_uses_full_image_diagonal():
+    # The contours are two pixels apart in a frame with a 250-pixel diagonal.
+    gt = _square_mask(150, 200, 70, 71, 90, 91)
+    pred = _square_mask(150, 200, 70, 71, 92, 93)
+    assert compute_boundary_f1(pred, gt) == 1.0
+    assert compute_boundary_f1(pred, gt, bound_th=1) == 0.5
+
+
 def test_partial_overlap_and_torch_tensor_inputs():
     gt = _square_mask(40, 40, 10, 30, 10, 30)  # 20x20 = 400 px
     pred = _square_mask(40, 40, 10, 30, 20, 40)  # 20x20 = 400 px, overlap 20x10 = 200 px
